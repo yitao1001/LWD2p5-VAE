@@ -292,6 +292,38 @@ class FinetuningTests(unittest.TestCase):
         self.assertIn('by_tag', report['splits']['test'])
         self.assertIn('by_dip_class', report['splits']['ood_dip'])
 
+    def test_reporting_preserves_training_and_writes_complete_pages(self):
+        cfg = self.make_config("diagnostics_quick")
+        results = []
+        for mode in ("off", "quick"):
+            dest = self.work / ("report_comparison_" + mode)
+            steps = []
+            from lwd_vae.finetuning.losses import VAELoss
+            original = VAELoss.forward
+
+            def record(module, *args):
+                values = original(module, *args)
+                if torch.is_grad_enabled():
+                    steps.append(values["loss"].detach().cpu().item())
+                return values
+
+            with patch.object(VAELoss, "forward", record):
+                train(cfg, device_name="cpu", output=dest, epochs=2, diagnostics=mode)
+            _, ckpt = load_checkpoint(dest / "checkpoints/last.pt")
+            results.append((steps, ckpt["model_state"], ckpt["best_epoch"], ckpt["rng_state"]))
+        self.assertTrue(results[0][0])
+        for left,right in zip(*results):
+            self.assert_state_equal(left,right)
+        report = dest / "report"
+        self.assertTrue((report/"index.html").is_file())
+        self.assertEqual(json.loads((report/"data/status.json").read_text())["errors"],{})
+        val = report/"validation/report/val"
+        self.assertEqual(json.loads((val/"data/status.json").read_text())["errors"],{})
+        self.assertTrue((val/"figures/projection.png").is_file())
+        self.assertTrue((val/"figures/sensitivity.png").is_file())
+        self.assertTrue((report/"figures/epoch_0000.png").is_file())
+        self.assertFalse((report/"validation/test").exists())
+
     def test_validation_reports_contrast_groups_consistently(self):
         from lwd_vae.finetuning.trainer import make_loader, validate, validation_groups
         model = CompVisKLF8(self.config['model'])

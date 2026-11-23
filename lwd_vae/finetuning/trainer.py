@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 import platform
 import time
+import warnings
 
 import torch
 from torch.utils.data import DataLoader, Subset
@@ -68,7 +69,7 @@ def learning_rate_at(settings, step, total_steps):
     return floor + 0.5 * (base - floor) * (1 + math.cos(math.pi * progress))
 
 
-def validate(model, loader, device, bounds, groups=None):
+def validate(model, loader, device, bounds, groups=None, captured=None):
     """在原始 log10ρ 单位统计误差；用后验均值，不裁切预测。
 
     groups 给出 loader 顺序下每张图的类别时，另报各类的 RMSE（val_rmse_log10_<类别>）。
@@ -80,6 +81,7 @@ def validate(model, loader, device, bounds, groups=None):
     count, squared, absolute, outside, index = 0, 0.0, 0.0, 0, 0
     group_squared, group_count = {}, {}
     scale = (bounds[1] - bounds[0]) / 2
+    offset = 0
     with torch.no_grad():
         for target in loader:
             target = target.to(device)
@@ -87,6 +89,13 @@ def validate(model, loader, device, bounds, groups=None):
             if not torch.isfinite(prediction).all():
                 raise FloatingPointError("Nonfinite validation prediction")
             difference = (prediction.cpu().double() - target.cpu().double()) * scale
+            if captured is not None:
+                for i in captured:
+                    if offset <= i < offset + len(target):
+                        j = i - offset
+                        captured[i] = tuple((bounds[0] + (v[j,0].detach().cpu().double().numpy()+1)*scale)
+                                            for v in (target,prediction))
+                offset += len(target)
             squared += difference.square().sum().item()
             absolute += difference.abs().sum().item()
             count += difference.numel()
@@ -113,7 +122,7 @@ def _write_history(path, rows):
         writer.writerows(rows)
 
 
-def train(config=None, *, device_name="auto", resume=None, output=None, dataset=None, epochs=None):
+def train(config=None, *, device_name="auto", resume=None, output=None, dataset=None, epochs=None, diagnostics="auto"):
     """新训练传 config；续训仅传 resume，允许更换数据路径/输出路径和总轮数。
 
     续训检查数据指纹，并从 checkpoint 恢复 VAE、损失网络、优化器
@@ -240,10 +249,29 @@ def train(config=None, *, device_name="auto", resume=None, output=None, dataset=
             "device": str(device), "torch_version": str(torch.__version__), "python_version": platform.python_version(),
             "selection_metric": "minimum validation RMSE in raw log10rho, posterior mode, without clipping",
         })
+        monitor = None
+        if diagnostics not in ("auto","full","quick","off"):
+            raise ValueError("Unknown diagnostics mode")
+        if diagnostics != "off":
+            diagnostic_rng = capture_rng()
+            try:
+                from ..diagnostics.monitor import TrainingReport
+                quick = diagnostics == "quick" or (diagnostics == "auto" and c["purpose"] == "smoke_test")
+                limit = min(len(val_ds), settings["max_val_samples"] or len(val_ds))
+                monitor = TrainingReport(output_path, val_ds, limit, settings["seed"], project_path(resume), start, quick)
+            except Exception as error:
+                warnings.warn(f"Training diagnostics unavailable: {error}")
+                write_json(output_path/"report_error.json", {"initialization":str(error)})
+            finally:
+                restore_rng(diagnostic_rng)
+        captured = monitor.capture() if monitor else None
         groups = validation_groups(val_ds, settings)
         initial_metrics = saved["initial_validation"] if saved else validate(
-            model, make_loader(val_ds, settings, training=False), device, train_ds.log10_bounds, groups)
+            model, make_loader(val_ds, settings, training=False), device, train_ds.log10_bounds, groups, captured)
         write_json(output_path / "initial_validation.json", initial_metrics)
+        if monitor and not saved:
+            monitor.guarded("initial-snapshot",monitor.snapshot,0,captured,model,device)
+            monitor.guarded("initial-overview",monitor.overview,initial_metrics,[],0)
         if inherited_best:
             save_checkpoint(checkpoint_dir / "best.pt", inherited_best)
         stopped_early = False
@@ -295,8 +323,9 @@ def train(config=None, *, device_name="auto", resume=None, output=None, dataset=
                           f"kl/latent={window['kl_per_latent']/window_count:.3g} "
                           f"{rate:.2f} step/s, epoch ETA {remaining/60:.1f} min", flush=True)
                     window, window_count, window_start = {}, 0, time.perf_counter()
+            captured = monitor.capture() if monitor else None
             metrics = validate(model, make_loader(val_ds, settings, training=False), device,
-                               train_ds.log10_bounds, groups)
+                               train_ds.log10_bounds, groups, captured)
             score = metrics["val_rmse_log10"]
             is_best = score < best
             if is_best:
@@ -328,6 +357,9 @@ def train(config=None, *, device_name="auto", resume=None, output=None, dataset=
                 save_checkpoint(checkpoint_dir / "best.pt", state)
             save_checkpoint(checkpoint_dir / "last.pt", state)
             _write_history(log_dir / "history.csv", history)
+            if monitor:
+                monitor.guarded(f"snapshot-{epoch+1}",monitor.snapshot,epoch+1,captured,model,device)
+                monitor.guarded(f"overview-{epoch+1}",monitor.overview,initial_metrics,history,best_epoch+1)
             by_group = " ".join(f"{key[len('val_rmse_log10_'):]}={value:.4g}" for key, value in metrics.items()
                                 if key.startswith("val_rmse_log10_"))
             print(f"epoch {epoch+1}/{settings['epochs']} loss={row['train_loss']:.6g} "
@@ -343,4 +375,14 @@ def train(config=None, *, device_name="auto", resume=None, output=None, dataset=
                    "purpose": c["purpose"],
                    "test_splits_used": False, "reference": c["reference"]}
         write_json(output_path / "summary.json", summary)
+        if monitor:
+            # Release training memory before opening the selected checkpoint.
+            model.cpu()
+            del state, optimizer, criterion, terms, posterior, prediction
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+            monitor.guarded("final-validation",monitor.final,checkpoint_dir/"best.pt",device,
+                            initial_metrics,history,best_epoch+1,settings["batch_size"])
+            if "final-validation" in monitor.errors:
+                monitor.guarded("final-overview",monitor.overview,initial_metrics,history,best_epoch+1)
         return summary

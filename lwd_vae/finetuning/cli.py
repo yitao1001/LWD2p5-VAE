@@ -18,6 +18,8 @@ def main(argv=None):
     parser.add_argument("--device", default="auto", help="auto/cpu/mps/cuda/cuda:N")
     parser.add_argument("--epochs", type=int, help="总训练轮数，续训时也表示总数")
     parser.add_argument("--allow-smoke-test", action="store_true", help="明确允许缩小网络/随机初始化的流程测试；不用于正式训练")
+    parser.add_argument("--diagnostics", choices=["auto","full","quick","off"], default="auto",
+                        help="训练报告：默认正式完整、smoke 简版；quick 缩短潜空间诊断，off 关闭")
     inspect = parser.add_mutually_exclusive_group()
     inspect.add_argument("--print-config", action="store_true", help="仅显示配置及绝对路径，无需 PyTorch")
     inspect.add_argument("--check-only", action="store_true", help="严格加载权重、校验数据并执行前向，不训练")
@@ -28,7 +30,7 @@ def main(argv=None):
                 parser.error("--resume 从 checkpoint 恢复完整配置，不能同时覆盖配置或初始权重")
             from .trainer import train
             result = train(resume=args.resume, output=args.output, dataset=args.dataset,
-                           epochs=args.epochs, device_name=args.device)
+                           epochs=args.epochs, device_name=args.device, diagnostics=args.diagnostics)
             output = args.output
         else:
             config = load_config(args.config or DEFAULT_CONFIG)
@@ -56,7 +58,7 @@ def main(argv=None):
                 print(json.dumps(check_setup(config, args.device), indent=2, ensure_ascii=False))
                 return 0
             from .trainer import train
-            result = train(config, device_name=args.device)
+            result = train(config, device_name=args.device, diagnostics=args.diagnostics)
             output = config["paths"]["output"]
         from .config import project_path
         print(f"Best checkpoint: {project_path(output) / result['best_checkpoint']}")
