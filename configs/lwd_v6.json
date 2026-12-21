@@ -1,0 +1,227 @@
+{
+  "schema_version": 3,
+  "coordinate_frame": "global_aligned_yz",
+  "seed": 20261219,
+  "grid": {
+    "ny": 128,
+    "nz": 96,
+    "y_bounds_ft": [
+      -5.333333333333333,
+      5.333333333333333
+    ],
+    "z_bounds_ft": [
+      -4.0,
+      4.0
+    ]
+  },
+  "resistivity": {
+    "log10_bounds": [
+      -1.0,
+      3.0
+    ],
+    "sampling_log10_bounds": [
+      -0.6989700043360187,
+      2.6989700043360187
+    ],
+    "palette_size_probabilities": {
+      "2": 0.35,
+      "3": 0.5,
+      "4": 0.15
+    },
+    "min_palette_gap_log10": 0.05,
+    "weak_span_probability": 0.25,
+    "weak_span_log10": [
+      0.05,
+      0.3
+    ],
+    "strong_span_log10": [
+      0.3,
+      2.5
+    ],
+    "contrast_class_edges_log10": [
+      0.3,
+      1.5
+    ]
+  },
+  "stratigraphy": {
+    "median_thickness_ft": [
+      2.0,
+      10.0
+    ],
+    "thickness_log_sigma": 0.9,
+    "thickness_clip_ft": [
+      0.2,
+      15.0
+    ],
+    "thick_bed_probability": 0.05
+  },
+  "properties": {
+    "layer_jitter_log10": 0.05,
+    "trend_probability": 0.2,
+    "trend_max_log10": 0.2,
+    "gradational_probability": 0.0,
+    "gradational_width_ft": [
+      0.17,
+      0.5
+    ]
+  },
+  "dip": {
+    "gentle_probability": 0.6,
+    "gentle_abs_deg": 5.0,
+    "max_abs_deg": 15.0
+  },
+  "components": {
+    "undulation": {
+      "probability": 1.0,
+      "count": [
+        1,
+        1
+      ],
+      "wavelength_ft": [
+        4.0,
+        30.0
+      ],
+      "amplitude_ft": [
+        0.1,
+        0.5
+      ],
+      "max_slope": 0.35
+    },
+    "fault": {
+      "probability": 0.5681,
+      "second_fault_probability": 0.0,
+      "tilt_from_vertical_deg": [
+        25.0,
+        60.0
+      ],
+      "throw_ft": [
+        0.25,
+        3.0
+      ]
+    },
+    "pinchout": {
+      "probability": 0.5035,
+      "taper_length_ft": [
+        2.0,
+        20.0
+      ],
+      "min_host_thickness_ft": 0.25,
+      "max_wedge_angle_deg": 30.0
+    },
+    "erosion": {
+      "probability": 0.0361,
+      "amplitude_ft": [
+        0.1,
+        1.0
+      ],
+      "wavelength_ft": [
+        4.0,
+        30.0
+      ],
+      "max_slope": 0.35,
+      "max_relative_tilt_deg": 5.0
+    },
+    "fluid_contact": {
+      "probability": 0.2223,
+      "min_reservoir_thickness_ft": 0.5,
+      "drop_log10": [
+        0.5,
+        2.0
+      ],
+      "transition_ft": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "splits": {
+    "train": 40000,
+    "val": 2000,
+    "test": 2000,
+    "ood_contrast": 1000,
+    "ood_dip": 1000
+  },
+  "ood": {
+    "contrast_span_log10": [
+      2.5,
+      3.0
+    ],
+    "dip_abs_deg": [
+      15.0,
+      25.0
+    ]
+  },
+  "quality": {
+    "min_visible_cells": 12,
+    "max_attempts": 50,
+    "position_attempts": 20
+  },
+  "v6": {
+    "base_config_sha256": "0f6f683f5da62c10cdc60e5730f5a15d34e541599b13e8d6828f7d186d137a41",
+    "policy": "Final visible layers and separately verified events. Component probabilities are scheduled, not independent.",
+    "layers_percent": [
+      5,
+      5,
+      42.5,
+      42.5,
+      5
+    ],
+    "ood_layers_percent": [
+      0,
+      5,
+      45,
+      45,
+      5
+    ],
+    "multi_extra_percent": [
+      60,
+      40
+    ],
+    "pace_percent": [
+      50,
+      35,
+      15
+    ],
+    "scale_ft": {
+      "slow": [
+        18.0,
+        30.0
+      ],
+      "medium": [
+        9.0,
+        18.0
+      ],
+      "fast": [
+        4.0,
+        9.0
+      ]
+    },
+    "max_amp_ft": {
+      "slow": 0.5,
+      "medium": 0.5,
+      "fast": 0.3
+    },
+    "min_residual_in": 0.5,
+    "max_slow_residual_in": 2.0,
+    "single_event_pct": {
+      "fault": 45,
+      "pinchout": 37,
+      "erosion": 3,
+      "fluid_contact": 15
+    },
+    "pair_event_pct": {
+      "fault+pinchout": 60,
+      "fault+fluid_contact": 20,
+      "pinchout+fluid_contact": 15,
+      "fault+erosion": 2,
+      "pinchout+erosion": 2,
+      "erosion+fluid_contact": 1
+    },
+    "thin_ft": 0.5,
+    "min_layer_cells": 128,
+    "max_draws_per_target": 10000,
+    "single_layer": "One thick bed following folded bedding via its nonzero internal trend. No added events.",
+    "wave_check": "Subtract least-squares line from material uplift along window centre. Compare actual units to the line-only scene.",
+    "seed_rule": "[seed, split_id, bucket_batch, candidate_ordinal]; replay with this module and record.v6."
+  }
+}
